@@ -13,7 +13,7 @@ def test_totp_rfc6238_vector():
     # Timestamp 1111111109 -> RFC 6238 8-digit = 07081804 -> 6-digit = 081804
     code2, remaining2 = generate_totp(secret_b32, timestamp=1111111109, period=30, digits=6)
     assert code2 == "081804"
-    assert remaining2 == 21
+    assert remaining2 == 1
 
 
 def test_totp_handles_spaces_and_lowercase():

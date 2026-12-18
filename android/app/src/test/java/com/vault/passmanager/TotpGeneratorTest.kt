@@ -14,6 +14,6 @@ class TotpGeneratorTest {
 
         val res2 = TotpGenerator.generate(secret, timestampSeconds = 1111111109L)
         assertEquals("081804", res2.code)
-        assertEquals(21, res2.remainingSeconds)
+        assertEquals(1, res2.remainingSeconds)
     }
 }
