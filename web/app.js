@@ -1,28 +1,24 @@
 (function () {
   "use strict";
 
-  // In-memory session state ONLY (never persisted to localStorage/sessionStorage)
-  let accessToken = null;
+  // In-memory session state ONLY (master password and keys are NEVER persisted)
   let cryptoKey = null;
   let decryptedEntries = [];
   let selectedId = null;
   let activeFilter = "all";
   let idleTimer = null;
   let totpInterval = null;
+  let fbApp = null;
 
   const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes idle auto-logout
+  const CONFIG_STORAGE_KEY = "vault_firebase_public_config";
 
   const loginView = document.getElementById("login-view");
   const vaultView = document.getElementById("vault-view");
   const loginForm = document.getElementById("login-form");
   const loginBtn = document.getElementById("login-btn");
   const loginError = document.getElementById("login-error");
-  const serverUrlInput = document.getElementById("server-url");
   const emailInput = document.getElementById("email");
-
-  // Default to current origin when served by FastAPI; editable when hosted on GitHub Pages
-  let apiBase = window.location.hostname.endsWith("github.io") ? "" : window.location.origin;
-  serverUrlInput.value = apiBase;
   const passwordInput = document.getElementById("master-password");
   const userEmailBadge = document.getElementById("user-email-badge");
   const logoutBtn = document.getElementById("logout-btn");
@@ -37,6 +33,83 @@
   const sheetCloseBtn = document.getElementById("sheet-close-btn");
   const toastEl = document.getElementById("toast");
 
+  const statusText = document.getElementById("firebase-status-text");
+  const toggleConfigBtn = document.getElementById("toggle-config-btn");
+  const configPanel = document.getElementById("firebase-config-panel");
+  const fbApiKey = document.getElementById("fb-api-key");
+  const fbAuthDomain = document.getElementById("fb-auth-domain");
+  const fbProjectId = document.getElementById("fb-project-id");
+  const fbAppId = document.getElementById("fb-app-id");
+  const saveConfigBtn = document.getElementById("save-config-btn");
+
+  function loadFirebaseConfig() {
+    const hardcoded = window.FIREBASE_CONFIG || {};
+    if (hardcoded.apiKey && hardcoded.projectId && hardcoded.appId) {
+      return hardcoded;
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(CONFIG_STORAGE_KEY) || "null");
+      if (saved && saved.apiKey && saved.projectId && saved.appId) return saved;
+    } catch (_) {}
+    return null;
+  }
+
+  function initFirebaseIfReady() {
+    const cfg = loadFirebaseConfig();
+    if (!cfg) {
+      statusText.textContent = "Firebase: Not configured";
+      return false;
+    }
+    fbApiKey.value = cfg.apiKey || "";
+    fbAuthDomain.value = cfg.authDomain || `${cfg.projectId}.firebaseapp.com`;
+    fbProjectId.value = cfg.projectId || "";
+    fbAppId.value = cfg.appId || "";
+
+    if (!firebase.apps.length) {
+      fbApp = firebase.initializeApp({
+        apiKey: cfg.apiKey,
+        authDomain: cfg.authDomain || `${cfg.projectId}.firebaseapp.com`,
+        projectId: cfg.projectId,
+        appId: cfg.appId,
+      });
+    } else {
+      fbApp = firebase.app();
+    }
+    statusText.textContent = `Firebase: ${cfg.projectId}`;
+    return true;
+  }
+
+  toggleConfigBtn.addEventListener("click", () => {
+    configPanel.hidden = !configPanel.hidden;
+  });
+
+  saveConfigBtn.addEventListener("click", () => {
+    const cfg = {
+      apiKey: fbApiKey.value.trim(),
+      authDomain: fbAuthDomain.value.trim() || `${fbProjectId.value.trim()}.firebaseapp.com`,
+      projectId: fbProjectId.value.trim(),
+      appId: fbAppId.value.trim(),
+    };
+    if (!cfg.apiKey || !cfg.projectId || !cfg.appId) {
+      showToast("Please fill API Key, Project ID, and App ID.");
+      return;
+    }
+    localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(cfg));
+    if (firebase.apps.length) {
+      firebase.app().delete().then(() => {
+        initFirebaseIfReady();
+        configPanel.hidden = true;
+        showToast("Firebase config saved.");
+      });
+    } else {
+      initFirebaseIfReady();
+      configPanel.hidden = true;
+      showToast("Firebase config saved.");
+    }
+  });
+
+  initFirebaseIfReady();
+
   function showToast(msg) {
     toastEl.textContent = msg;
     toastEl.hidden = false;
@@ -46,7 +119,7 @@
   }
 
   function resetIdleTimer() {
-    if (!accessToken) return;
+    if (!cryptoKey) return;
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       logout("Logged out after 5 minutes of inactivity.");
@@ -57,8 +130,14 @@
     document.addEventListener(evt, resetIdleTimer, { passive: true });
   });
 
+  async function sha256Hex(text) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
   function logout(reason) {
-    accessToken = null;
     cryptoKey = null;
     decryptedEntries = [];
     selectedId = null;
@@ -68,6 +147,9 @@
     vaultView.hidden = true;
     loginView.hidden = false;
     closeMobileSheet();
+    if (fbApp) {
+      firebase.auth().signOut().catch(() => {});
+    }
     if (reason) showToast(reason);
   }
 
@@ -76,43 +158,39 @@
   loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     loginError.hidden = true;
+
+    if (!initFirebaseIfReady()) {
+      configPanel.hidden = false;
+      loginError.textContent = "Please configure your Firebase project first.";
+      loginError.hidden = false;
+      return;
+    }
+
     loginBtn.disabled = true;
     loginBtn.textContent = "Deriving keys...";
 
     const email = emailInput.value.trim().toLowerCase();
     const masterPassword = passwordInput.value;
-    apiBase = serverUrlInput.value.trim().replace(/\/+$/, "");
 
     try {
-      const saltRes = await fetch(`${apiBase}/auth/salt?email=${encodeURIComponent(email)}`);
-      if (!saltRes.ok) throw new Error("Failed to fetch salt");
-      const { kdf_salt } = await saltRes.json();
+      const db = firebase.firestore();
+      const auth = firebase.auth();
 
-      const derived = await window.VaultCrypto.deriveKeys(masterPassword, kdf_salt);
+      const emailHash = await sha256Hex(email);
+      const saltDoc = await db.collection("salts").doc(emailHash).get();
+      if (!saltDoc.exists) {
+        throw new Error("Account not found. Create an account in the mobile app first.");
+      }
+      const kdfSalt = saltDoc.data().kdf_salt;
+
+      const derived = await window.VaultCrypto.deriveKeys(masterPassword, kdfSalt);
       passwordInput.value = "";
 
-      const loginRes = await fetch(`${apiBase}/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email,
-          auth_key: derived.authKeyB64,
-          client: "web",
-          device: navigator.userAgent.slice(0, 120),
-        }),
-      });
-
-      if (!loginRes.ok) {
-        const err = await loginRes.json().catch(() => ({}));
-        throw new Error(err.detail || "Invalid email or master password");
-      }
-
-      const tokenData = await loginRes.json();
-      accessToken = tokenData.access_token;
+      const cred = await auth.signInWithEmailAndPassword(email, derived.authKeyB64);
       cryptoKey = derived.cryptoKey;
       userEmailBadge.textContent = email;
 
-      await fetchAndDecryptEntries();
+      await fetchAndDecryptEntries(cred.user.uid);
 
       loginView.hidden = true;
       vaultView.hidden = false;
@@ -126,26 +204,20 @@
     }
   });
 
-  async function fetchAndDecryptEntries() {
-    const res = await fetch(`${apiBase}/entries`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (res.status === 401) {
-      logout("Session expired. Please log in again.");
-      return;
-    }
-    if (!res.ok) throw new Error("Failed to load entries");
-
-    const rawEntries = await res.json();
+  async function fetchAndDecryptEntries(uid) {
+    const db = firebase.firestore();
+    const snap = await db.collection("users").doc(uid).collection("entries").get();
     const results = [];
-    for (const item of rawEntries) {
+
+    for (const doc of snap.docs) {
+      const item = doc.data();
       if (item.deleted) continue; // Hide Trash in read-only web
       try {
         const jsonStr = await window.VaultCrypto.decryptEntry(cryptoKey, item.ciphertext, item.nonce);
         const data = JSON.parse(jsonStr);
-        results.push({ id: item.id, type: item.type, data });
+        results.push({ id: doc.id, type: item.type, data });
       } catch (_) {
-        // Skip entries that cannot be decrypted
+        // Skip entries that fail decryption
       }
     }
     decryptedEntries = results;

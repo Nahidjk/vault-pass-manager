@@ -1,6 +1,5 @@
 package com.vault.passmanager.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,16 +29,17 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.vault.passmanager.data.local.PreferencesManager
 import com.vault.passmanager.data.model.ActivityDto
+import com.vault.passmanager.ui.components.GlassBackground
 import com.vault.passmanager.ui.components.VaultCard
 import com.vault.passmanager.ui.theme.VaultError
 import com.vault.passmanager.ui.theme.VaultTextSecondary
-import com.vault.passmanager.ui.theme.VaultWhite
 
 @Composable
 fun SettingsScreen(
     prefs: PreferencesManager,
     activities: List<ActivityDto>,
     onLoadActivity: () -> Unit,
+    onSaveFirebaseConfig: (apiKey: String, projectId: String, appId: String) -> Unit,
     onEnableBiometricClick: () -> Unit,
     onOpenTrash: () -> Unit,
     onOpenAutofillGuide: () -> Unit,
@@ -50,136 +50,160 @@ fun SettingsScreen(
     onLogout: () -> Unit,
 ) {
     var biometricEnabled by remember { mutableStateOf(prefs.biometricEnabled) }
-    var serverUrl by remember { mutableStateOf(prefs.serverUrl) }
     var autoLockSec by remember { mutableStateOf(prefs.autoLockSeconds.toString()) }
     var clipboardSec by remember { mutableStateOf(prefs.clipboardClearSeconds.toString()) }
 
     var showChangePassDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
+    var showFirebaseDialog by remember { mutableStateOf(false) }
     var importJson by remember { mutableStateOf("") }
+
+    var apiKey by remember { mutableStateOf(prefs.firebaseApiKey) }
+    var projectId by remember { mutableStateOf(prefs.firebaseProjectId) }
+    var appId by remember { mutableStateOf(prefs.firebaseAppId) }
 
     LaunchedEffect(Unit) {
         onLoadActivity()
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(VaultWhite)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Spacer(modifier = Modifier.height(8.dp))
-        Text("Settings", style = MaterialTheme.typography.headlineMedium)
-
-        VaultCard {
-            Text("Account", style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(prefs.userEmail.orEmpty(), style = MaterialTheme.typography.bodyMedium)
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedTextField(
-                value = serverUrl,
-                onValueChange = {
-                    serverUrl = it
-                    prefs.serverUrl = it
-                },
-                label = { Text("Server URL") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        VaultCard {
-            Text("Security", style = MaterialTheme.typography.titleMedium)
+    GlassBackground {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Biometric unlock", style = MaterialTheme.typography.bodyLarge)
-                Switch(
-                    checked = biometricEnabled,
-                    onCheckedChange = { enabled ->
-                        if (enabled) {
-                            onEnableBiometricClick()
-                            biometricEnabled = true
-                        } else {
-                            prefs.biometricEnabled = false
-                            biometricEnabled = false
-                        }
+            Text("Settings", style = MaterialTheme.typography.headlineMedium)
+
+            VaultCard {
+                Text("Account & Firebase Cloud", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(prefs.userEmail.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                Text("Project: ${prefs.firebaseProjectId}", style = MaterialTheme.typography.bodyMedium, color = VaultTextSecondary)
+                Spacer(modifier = Modifier.height(6.dp))
+                TextButton(onClick = { showFirebaseDialog = true }) {
+                    Text("Edit Firebase Config")
+                }
+            }
+
+            VaultCard {
+                Text("Security", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Biometric unlock", style = MaterialTheme.typography.bodyLarge)
+                    Switch(
+                        checked = biometricEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                onEnableBiometricClick()
+                                biometricEnabled = true
+                            } else {
+                                prefs.biometricEnabled = false
+                                biometricEnabled = false
+                            }
+                        },
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = autoLockSec,
+                    onValueChange = {
+                        autoLockSec = it
+                        it.toIntOrNull()?.let { sec -> prefs.autoLockSeconds = sec.coerceAtLeast(10) }
                     },
+                    label = { Text("Auto-lock timeout (seconds)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = clipboardSec,
+                    onValueChange = {
+                        clipboardSec = it
+                        it.toIntOrNull()?.let { sec -> prefs.clipboardClearSeconds = sec.coerceAtLeast(5) }
+                    },
+                    label = { Text("Clipboard auto-clear (seconds)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(onClick = { showChangePassDialog = true }) { Text("Change master password") }
+                    TextButton(onClick = onLockNow) { Text("Lock now") }
+                }
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
-                value = autoLockSec,
-                onValueChange = {
-                    autoLockSec = it
-                    it.toIntOrNull()?.let { sec -> prefs.autoLockSeconds = sec.coerceAtLeast(10) }
-                },
-                label = { Text("Auto-lock timeout (seconds)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
-                value = clipboardSec,
-                onValueChange = {
-                    clipboardSec = it
-                    it.toIntOrNull()?.let { sec -> prefs.clipboardClearSeconds = sec.coerceAtLeast(5) }
-                },
-                label = { Text("Clipboard auto-clear (seconds)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(onClick = { showChangePassDialog = true }) { Text("Change master password") }
-                TextButton(onClick = onLockNow) { Text("Lock now") }
+
+            VaultCard {
+                SettingsActionRow("Autofill setup guide", "Enable system & Chrome autofill", onOpenAutofillGuide)
+                Spacer(modifier = Modifier.height(8.dp))
+                SettingsActionRow("Trash", "Restore deleted items (30-day retention)", onOpenTrash)
             }
-        }
 
-        VaultCard {
-            SettingsActionRow("Autofill setup guide", "Enable system & Chrome autofill", onOpenAutofillGuide)
-            Spacer(modifier = Modifier.height(8.dp))
-            SettingsActionRow("Trash", "Restore deleted items (30-day retention)", onOpenTrash)
-        }
-
-        VaultCard {
-            Text("Encrypted Backup", style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(onClick = onExportBackup) { Text("Export encrypted file") }
-                TextButton(onClick = { showImportDialog = true }) { Text("Import backup") }
+            VaultCard {
+                Text("Encrypted Backup", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(onClick = onExportBackup) { Text("Export encrypted file") }
+                    TextButton(onClick = { showImportDialog = true }) { Text("Import backup") }
+                }
             }
-        }
 
-        VaultCard {
-            Text("Recent Login Activity", style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(8.dp))
-            if (activities.isEmpty()) {
-                Text("No activity loaded.", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                activities.take(10).forEach { act ->
-                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                        Text("${act.client.uppercase()} • ${act.device}", style = MaterialTheme.typography.bodyLarge)
-                        Text("${act.ip} • ${act.time}", style = MaterialTheme.typography.bodyMedium, color = VaultTextSecondary)
+            VaultCard {
+                Text("Recent Login Activity", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(8.dp))
+                if (activities.isEmpty()) {
+                    Text("No activity loaded.", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    activities.take(10).forEach { act ->
+                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                            Text("${act.client.uppercase()} • ${act.device}", style = MaterialTheme.typography.bodyLarge)
+                            Text(act.time, style = MaterialTheme.typography.bodyMedium, color = VaultTextSecondary)
+                        }
                     }
                 }
             }
-        }
 
-        TextButton(
-            onClick = onLogout,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-        ) {
-            Text("Log out", color = VaultError)
+            TextButton(
+                onClick = onLogout,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+            ) {
+                Text("Log out", color = VaultError)
+            }
+            Spacer(modifier = Modifier.height(24.dp))
         }
-        Spacer(modifier = Modifier.height(24.dp))
+    }
+
+    if (showFirebaseDialog) {
+        AlertDialog(
+            onDismissRequest = { showFirebaseDialog = false },
+            title = { Text("Firebase Config") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("API Key") }, singleLine = true)
+                    OutlinedTextField(value = projectId, onValueChange = { projectId = it }, label = { Text("Project ID") }, singleLine = true)
+                    OutlinedTextField(value = appId, onValueChange = { appId = it }, label = { Text("App ID") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSaveFirebaseConfig(apiKey, projectId, appId)
+                        showFirebaseDialog = false
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFirebaseDialog = false }) { Text("Cancel") }
+            },
+        )
     }
 
     if (showChangePassDialog) {

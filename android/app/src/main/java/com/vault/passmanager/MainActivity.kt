@@ -180,13 +180,19 @@ private fun VaultAppRoot(
         ) { padding ->
             androidx.compose.foundation.layout.Box(modifier = Modifier.padding(padding)) {
                 OnboardingScreen(
-                    initialServerUrl = viewModel.prefs.serverUrl,
+                    initialApiKey = viewModel.prefs.firebaseApiKey,
+                    initialProjectId = viewModel.prefs.firebaseProjectId,
+                    initialAppId = viewModel.prefs.firebaseAppId,
+                    isFirebaseConfigured = viewModel.prefs.isFirebaseConfigured,
                     busy = busy,
-                    onRegister = { email, pass, url ->
-                        viewModel.register(email, pass, url) { loggedIn = true }
+                    onSaveFirebaseConfig = { apiKey, projectId, appId ->
+                        viewModel.configureFirebase(apiKey, projectId, appId)
                     },
-                    onLogin = { email, pass, url ->
-                        viewModel.login(email, pass, url) { loggedIn = true }
+                    onRegister = { email, pass ->
+                        viewModel.register(email, pass) { loggedIn = true }
+                    },
+                    onLogin = { email, pass ->
+                        viewModel.login(email, pass) { loggedIn = true }
                     },
                 )
             }
@@ -285,6 +291,9 @@ private fun VaultAppRoot(
                     prefs = viewModel.prefs,
                     activities = activities,
                     onLoadActivity = { viewModel.loadActivity() },
+                    onSaveFirebaseConfig = { apiKey, projectId, appId ->
+                        viewModel.configureFirebase(apiKey, projectId, appId)
+                    },
                     onEnableBiometricClick = onPromptBiometricEnable,
                     onOpenTrash = { navController.navigate("trash") },
                     onOpenAutofillGuide = { navController.navigate("autofill_guide") },

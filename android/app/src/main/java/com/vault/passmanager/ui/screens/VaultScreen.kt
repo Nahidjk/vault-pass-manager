@@ -42,7 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vault.passmanager.data.model.DecryptedVaultItem
+import com.vault.passmanager.ui.components.GlassBackground
 import com.vault.passmanager.ui.components.LetterAvatar
+import com.vault.passmanager.ui.components.VaultCard
 import com.vault.passmanager.ui.theme.VaultBorder
 import com.vault.passmanager.ui.theme.VaultPrimary
 import com.vault.passmanager.ui.theme.VaultSurface
@@ -80,7 +82,7 @@ fun VaultScreen(
     val others = filtered.filter { !it.data.favorite }
 
     Scaffold(
-        containerColor = VaultWhite,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddClick,
@@ -91,6 +93,7 @@ fun VaultScreen(
             }
         },
     ) { padding ->
+        GlassBackground {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -179,6 +182,7 @@ fun VaultScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -187,19 +191,11 @@ private fun LoginListRow(
     item: DecryptedVaultItem.Login,
     onClick: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = VaultWhite),
-        border = BorderStroke(1.dp, VaultBorder),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    VaultCard(
+        modifier = Modifier.clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LetterAvatar(name = item.data.site)

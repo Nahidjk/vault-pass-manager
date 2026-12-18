@@ -13,12 +13,20 @@ class PreferencesManager @Inject constructor(
     private val prefs: SharedPreferences =
         context.getSharedPreferences("vault_prefs", Context.MODE_PRIVATE)
 
-    var serverUrl: String
-        get() = prefs.getString("server_url", "http://10.0.2.2:8000/") ?: "http://10.0.2.2:8000/"
-        set(value) {
-            val normalized = if (value.endsWith("/")) value else "$value/"
-            prefs.edit().putString("server_url", normalized).apply()
-        }
+    var firebaseApiKey: String
+        get() = prefs.getString("firebase_api_key", "") ?: ""
+        set(value) = prefs.edit().putString("firebase_api_key", value.trim()).apply()
+
+    var firebaseProjectId: String
+        get() = prefs.getString("firebase_project_id", "") ?: ""
+        set(value) = prefs.edit().putString("firebase_project_id", value.trim()).apply()
+
+    var firebaseAppId: String
+        get() = prefs.getString("firebase_app_id", "") ?: ""
+        set(value) = prefs.edit().putString("firebase_app_id", value.trim()).apply()
+
+    val isFirebaseConfigured: Boolean
+        get() = firebaseApiKey.isNotBlank() && firebaseProjectId.isNotBlank() && firebaseAppId.isNotBlank()
 
     var userEmail: String?
         get() = prefs.getString("user_email", null)
@@ -27,10 +35,6 @@ class PreferencesManager @Inject constructor(
     var kdfSaltB64: String?
         get() = prefs.getString("kdf_salt", null)
         set(value) = prefs.edit().putString("kdf_salt", value).apply()
-
-    var accessToken: String?
-        get() = prefs.getString("access_token", null)
-        set(value) = prefs.edit().putString("access_token", value).apply()
 
     var wrappedVaultKeyB64: String?
         get() = prefs.getString("wrapped_vault_key", null)
@@ -63,7 +67,6 @@ class PreferencesManager @Inject constructor(
         prefs.edit()
             .remove("user_email")
             .remove("kdf_salt")
-            .remove("access_token")
             .remove("wrapped_vault_key")
             .remove("wrapped_vault_key_iv")
             .remove("biometric_enabled")

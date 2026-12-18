@@ -2,11 +2,14 @@ package com.vault.passmanager.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -35,10 +41,8 @@ import androidx.compose.ui.unit.sp
 import com.vault.passmanager.crypto.TotpGenerator
 import com.vault.passmanager.ui.theme.VaultBorder
 import com.vault.passmanager.ui.theme.VaultPrimary
-import com.vault.passmanager.ui.theme.VaultSurface
 import com.vault.passmanager.ui.theme.VaultTextPrimary
 import com.vault.passmanager.ui.theme.VaultTextSecondary
-import com.vault.passmanager.ui.theme.VaultWhite
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -52,9 +56,32 @@ private val AvatarPalette = listOf(
 )
 
 @Composable
+fun GlassBackground(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFFF7FAFF),
+                        Color(0xFFFFFFFF),
+                        Color(0xFFEEF4FF),
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(1200f, 2200f),
+                ),
+            ),
+        content = content,
+    )
+}
+
+@Composable
 fun LetterAvatar(
     name: String,
-    size: Dp = 44.dp,
+    size: Dp = 46.dp,
 ) {
     val letter = name.trim().firstOrNull()?.uppercaseChar() ?: '?'
     val color = AvatarPalette[abs(name.hashCode()) % AvatarPalette.size]
@@ -62,7 +89,15 @@ fun LetterAvatar(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(color.copy(alpha = 0.14f)),
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        color.copy(alpha = 0.22f),
+                        color.copy(alpha = 0.10f),
+                    ),
+                ),
+            )
+            .border(1.dp, color.copy(alpha = 0.28f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -77,14 +112,21 @@ fun LetterAvatar(
 @Composable
 fun VaultCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = VaultWhite,
+    containerColor: Color = Color.White.copy(alpha = 0.78f),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 8.dp,
+                shape = RoundedCornerShape(18.dp),
+                ambientColor = Color(0xFF1A73E8).copy(alpha = 0.10f),
+                spotColor = Color(0xFF1A73E8).copy(alpha = 0.10f),
+            ),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(1.dp, VaultBorder),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.92f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp), content = content)
@@ -114,8 +156,9 @@ fun TotpLiveRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(VaultSurface)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF1A73E8).copy(alpha = 0.08f))
+            .border(1.dp, Color(0xFF1A73E8).copy(alpha = 0.18f), RoundedCornerShape(14.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

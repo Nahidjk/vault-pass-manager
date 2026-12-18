@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Public salt lookup keyed by SHA-256(email) — contains only random 16-byte salt
+    match /salts/{emailHash} {
+      allow read: if true;
+      allow create, update: if request.auth != null;
+    }
+
+    // Per-user zero-knowledge vault data (only ciphertext, nonce, timestamps)
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+
+      match /entries/{entryId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      match /activity/{activityId} {
+        allow read, create: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+  }
+}

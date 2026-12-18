@@ -7,16 +7,42 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
   <div id="app">
     <!-- Login View -->
     <section id="login-view" class="login-container">
-      <div class="card login-card">
-        <h1>Vault</h1>
-        <p class="subtitle">Read-only web access. Decrypted locally in your browser.</p>
-        <form id="login-form" autocomplete="off">
-          <label for="server-url">Server URL</label>
-          <input id="server-url" type="url" required placeholder="https://your-server.example.com" />
+      <div class="glass-card login-card">
+        <div class="brand-header">
+          <div class="brand-mark">V</div>
+          <div>
+            <h1>Vault</h1>
+            <p class="subtitle">Zero-knowledge read-only web access</p>
+          </div>
+        </div>
 
+        <div id="firebase-status-bar" class="config-pill">
+          <span id="firebase-status-text">Firebase: Not configured</span>
+          <button id="toggle-config-btn" type="button" class="btn-text-sm">Setup</button>
+        </div>
+
+        <div id="firebase-config-panel" class="config-panel" hidden>
+          <label for="fb-api-key">Firebase API Key</label>
+          <input id="fb-api-key" type="text" placeholder="AIza..." />
+          <label for="fb-auth-domain">Auth Domain</label>
+          <input id="fb-auth-domain" type="text" placeholder="your-app.firebaseapp.com" />
+          <label for="fb-project-id">Project ID</label>
+          <input id="fb-project-id" type="text" placeholder="your-app-id" />
+          <label for="fb-app-id">App ID</label>
+          <input id="fb-app-id" type="text" placeholder="1:123456:web:abcdef" />
+          <button id="save-config-btn" type="button" class="btn-outline full-width">Save Firebase Config</button>
+        </div>
+
+        <form id="login-form" autocomplete="off">
           <label for="email">Email</label>
           <input id="email" type="email" required placeholder="you@example.com" />
 
@@ -31,8 +57,9 @@
 
     <!-- Vault View -->
     <section id="vault-view" class="vault-shell" hidden>
-      <header class="topbar">
+      <header class="topbar glass-surface">
         <div class="topbar-left">
+          <div class="brand-mark sm">V</div>
           <span class="brand">Vault</span>
           <span id="user-email-badge" class="badge"></span>
         </div>
@@ -44,7 +71,7 @@
       </div>
 
       <div class="vault-layout">
-        <aside class="list-pane">
+        <aside class="list-pane glass-surface">
           <div class="search-wrap">
             <input id="search-input" type="search" placeholder="Search passwords and notes" />
           </div>
@@ -57,7 +84,7 @@
         </aside>
 
         <main id="detail-pane" class="detail-pane">
-          <div id="detail-empty" class="detail-empty">
+          <div id="detail-empty" class="detail-empty glass-card">
             Select an item to view details.
           </div>
           <div id="detail-content" class="detail-content" hidden></div>
@@ -66,7 +93,7 @@
 
       <!-- Mobile Bottom Sheet -->
       <div id="mobile-sheet-backdrop" class="sheet-backdrop" hidden></div>
-      <div id="mobile-sheet" class="mobile-sheet" hidden>
+      <div id="mobile-sheet" class="mobile-sheet glass-card" hidden>
         <div class="sheet-header">
           <span id="sheet-title" class="sheet-title">Details</span>
           <button id="sheet-close-btn" type="button" class="btn-text">Close</button>
@@ -78,6 +105,10 @@
 
   <div id="toast" class="toast" hidden></div>
 
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js"></script>
   <script src="vendor/argon2.js"></script>
   <script src="crypto.js"></script>
   <script src="app.js"></script>

@@ -2,31 +2,29 @@ package com.vault.passmanager.data.repository
 
 import android.os.Build
 import android.util.Base64
+import com.google.firebase.firestore.Query
 import com.vault.passmanager.crypto.CryptoManager
 import com.vault.passmanager.data.local.EntryDao
 import com.vault.passmanager.data.local.EntryEntity
 import com.vault.passmanager.data.local.PreferencesManager
 import com.vault.passmanager.data.model.ActivityDto
-import com.vault.passmanager.data.model.ChangePasswordRequest
 import com.vault.passmanager.data.model.DecryptedVaultItem
 import com.vault.passmanager.data.model.EncryptedBackupEntry
 import com.vault.passmanager.data.model.EncryptedBackupFile
-import com.vault.passmanager.data.model.EntryCreateRequest
-import com.vault.passmanager.data.model.EntryUpdateRequest
 import com.vault.passmanager.data.model.LoginPayload
-import com.vault.passmanager.data.model.LoginRequest
 import com.vault.passmanager.data.model.NotePayload
-import com.vault.passmanager.data.model.RegisterRequest
-import com.vault.passmanager.data.remote.VaultApi
+import com.vault.passmanager.data.remote.FirebaseClientProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -36,7 +34,7 @@ import javax.inject.Singleton
 
 @Singleton
 class VaultRepository @Inject constructor(
-    private val api: VaultApi,
+    private val firebase: FirebaseClientProvider,
     private val entryDao: EntryDao,
     private val prefs: PreferencesManager,
     private val json: Json,
@@ -52,6 +50,16 @@ class VaultRepository @Inject constructor(
         encryptionKey?.fill(0)
         encryptionKey = null
         _isUnlocked.value = false
+    }
+
+    fun configureFirebase(apiKey: String, projectId: String, appId: String) {
+        firebase.reinitialize(apiKey, projectId, appId)
+    }
+
+    private fun emailHash(email: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(email.trim().lowercase().toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
     }
 
     fun observeDecryptedEntries(): Flow<List<DecryptedVaultItem>> {
@@ -95,47 +103,77 @@ class VaultRepository @Inject constructor(
         }
     }
 
-    suspend fun register(email: String, masterPassword: String, serverUrl: String) = withContext(Dispatchers.IO) {
-        prefs.serverUrl = serverUrl
+    suspend fun register(email: String, masterPassword: String) = withContext(Dispatchers.IO) {
+        val cleanEmail = email.trim().lowercase()
         val salt = CryptoManager.generateSalt()
         val saltB64 = Base64.encodeToString(salt, Base64.NO_WRAP)
         val keys = CryptoManager.deriveKeys(masterPassword, salt)
         val authKeyB64 = Base64.encodeToString(keys.authKey, Base64.NO_WRAP)
 
-        val token = api.register(
-            RegisterRequest(email = email.trim().lowercase(), kdfSalt = saltB64, authKey = authKeyB64),
-        )
-        prefs.userEmail = email.trim().lowercase()
-        prefs.kdfSaltB64 = saltB64
-        prefs.accessToken = token.accessToken
+        val auth = firebase.auth()
+        val db = firebase.firestore()
 
+        val result = auth.createUserWithEmailAndPassword(cleanEmail, authKeyB64).await()
+        val uid = result.user?.uid ?: error("Firebase registration failed")
+        val nowIso = Instant.now().toString()
+
+        db.collection("salts").document(emailHash(cleanEmail))
+            .set(mapOf("kdf_salt" to saltB64))
+            .await()
+
+        db.collection("users").document(uid)
+            .set(mapOf("email" to cleanEmail, "kdf_salt" to saltB64, "created_at" to nowIso))
+            .await()
+
+        recordActivity(uid, "Registration")
+
+        prefs.userEmail = cleanEmail
+        prefs.kdfSaltB64 = saltB64
         encryptionKey = keys.encryptionKey
         _isUnlocked.value = true
     }
 
-    suspend fun login(email: String, masterPassword: String, serverUrl: String) = withContext(Dispatchers.IO) {
-        prefs.serverUrl = serverUrl
+    suspend fun login(email: String, masterPassword: String) = withContext(Dispatchers.IO) {
         val cleanEmail = email.trim().lowercase()
-        val saltResp = api.getSalt(cleanEmail)
-        val salt = Base64.decode(saltResp.kdfSalt, Base64.DEFAULT)
+        val auth = firebase.auth()
+        val db = firebase.firestore()
+
+        val saltDoc = db.collection("salts").document(emailHash(cleanEmail)).get().await()
+        val saltB64 = saltDoc.getString("kdf_salt")
+            ?: error("Account not found. Please create an account first.")
+
+        val salt = Base64.decode(saltB64, Base64.DEFAULT)
         val keys = CryptoManager.deriveKeys(masterPassword, salt)
         val authKeyB64 = Base64.encodeToString(keys.authKey, Base64.NO_WRAP)
 
-        val token = api.login(
-            LoginRequest(
-                email = cleanEmail,
-                authKey = authKeyB64,
-                client = "app",
-                device = "${Build.MANUFACTURER} ${Build.MODEL}",
-            ),
-        )
-        prefs.userEmail = cleanEmail
-        prefs.kdfSaltB64 = saltResp.kdfSalt
-        prefs.accessToken = token.accessToken
+        val result = auth.signInWithEmailAndPassword(cleanEmail, authKeyB64).await()
+        val uid = result.user?.uid ?: error("Firebase login failed")
 
+        recordActivity(uid, "${Build.MANUFACTURER} ${Build.MODEL}")
+
+        prefs.userEmail = cleanEmail
+        prefs.kdfSaltB64 = saltB64
         encryptionKey = keys.encryptionKey
         _isUnlocked.value = true
         runCatching { sync() }
+    }
+
+    private suspend fun recordActivity(uid: String, device: String) {
+        runCatching {
+            val db = firebase.firestore()
+            val id = UUID.randomUUID().toString()
+            db.collection("users").document(uid)
+                .collection("activity").document(id)
+                .set(
+                    mapOf(
+                        "id" to id,
+                        "client" to "app",
+                        "device" to device.take(120),
+                        "time" to Instant.now().toString(),
+                    ),
+                )
+                .await()
+        }
     }
 
     suspend fun unlockWithMasterPassword(masterPassword: String): Boolean = withContext(Dispatchers.IO) {
@@ -143,7 +181,6 @@ class VaultRepository @Inject constructor(
         val salt = Base64.decode(saltB64, Base64.DEFAULT)
         val keys = CryptoManager.deriveKeys(masterPassword, salt)
 
-        // Verify against local cached entry if present, or online login
         val cached = entryDao.getAll().firstOrNull()
         if (cached != null) {
             try {
@@ -159,15 +196,7 @@ class VaultRepository @Inject constructor(
             val email = prefs.userEmail ?: return@withContext false
             val authKeyB64 = Base64.encodeToString(keys.authKey, Base64.NO_WRAP)
             return@withContext try {
-                val token = api.login(
-                    LoginRequest(
-                        email = email,
-                        authKey = authKeyB64,
-                        client = "app",
-                        device = "${Build.MANUFACTURER} ${Build.MODEL}",
-                    ),
-                )
-                prefs.accessToken = token.accessToken
+                firebase.auth().signInWithEmailAndPassword(email, authKeyB64).await()
                 encryptionKey = keys.encryptionKey
                 _isUnlocked.value = true
                 runCatching { sync() }
@@ -203,7 +232,6 @@ class VaultRepository @Inject constructor(
         val nowIso = Instant.now().toString()
         val encrypted = CryptoManager.encrypt(key, json.encodeToString(payload))
 
-        val action = if (id == null) "CREATE" else "UPDATE"
         entryDao.upsert(
             EntryEntity(
                 id = entryId,
@@ -214,7 +242,7 @@ class VaultRepository @Inject constructor(
                 deleted = false,
                 deletedAt = null,
                 pendingSync = true,
-                pendingAction = action,
+                pendingAction = if (id == null) "CREATE" else "UPDATE",
             ),
         )
         runCatching { sync() }
@@ -227,7 +255,6 @@ class VaultRepository @Inject constructor(
         val nowIso = Instant.now().toString()
         val encrypted = CryptoManager.encrypt(key, json.encodeToString(payload))
 
-        val action = if (id == null) "CREATE" else "UPDATE"
         entryDao.upsert(
             EntryEntity(
                 id = entryId,
@@ -238,7 +265,7 @@ class VaultRepository @Inject constructor(
                 deleted = false,
                 deletedAt = null,
                 pendingSync = true,
-                pendingAction = action,
+                pendingAction = if (id == null) "CREATE" else "UPDATE",
             ),
         )
         runCatching { sync() }
@@ -276,73 +303,64 @@ class VaultRepository @Inject constructor(
     }
 
     suspend fun sync() = withContext(Dispatchers.IO) {
-        if (prefs.accessToken.isNullOrBlank()) return@withContext
+        if (!prefs.isFirebaseConfigured) return@withContext
+        val uid = firebase.auth().currentUser?.uid ?: return@withContext
+        val db = firebase.firestore()
+        val entriesRef = db.collection("users").document(uid).collection("entries")
 
         // 1. Auto-purge expired trash (>30 days) locally
         val cutoff = Instant.now().minus(30, ChronoUnit.DAYS).toString()
         entryDao.purgeExpiredTrash(cutoff)
 
-        // 2. Push pending local changes
+        // 2. Push pending local changes to Firestore
         val pending = entryDao.getPendingSync()
         for (item in pending) {
             try {
-                val remoteDto = when (item.pendingAction) {
-                    "CREATE" -> api.createEntry(
-                        EntryCreateRequest(
-                            id = item.id,
-                            type = item.type,
-                            ciphertext = item.ciphertext,
-                            nonce = item.nonce,
-                            updatedAt = item.updatedAt,
-                        ),
-                    )
-                    "UPDATE" -> api.updateEntry(
-                        item.id,
-                        EntryUpdateRequest(
-                            type = item.type,
-                            ciphertext = item.ciphertext,
-                            nonce = item.nonce,
-                            updatedAt = item.updatedAt,
-                        ),
-                    )
-                    "DELETE" -> api.deleteEntry(item.id)
-                    "RESTORE" -> api.restoreEntry(item.id)
-                    else -> null
-                }
-                if (remoteDto != null) {
-                    entryDao.upsert(
-                        EntryEntity(
-                            id = remoteDto.id,
-                            type = remoteDto.type,
-                            ciphertext = remoteDto.ciphertext,
-                            nonce = remoteDto.nonce,
-                            updatedAt = remoteDto.updatedAt,
-                            deleted = remoteDto.deleted,
-                            deletedAt = remoteDto.deletedAt,
-                            pendingSync = false,
-                            pendingAction = null,
-                        ),
-                    )
-                }
+                val docData = hashMapOf<String, Any?>(
+                    "id" to item.id,
+                    "type" to item.type,
+                    "ciphertext" to item.ciphertext,
+                    "nonce" to item.nonce,
+                    "updated_at" to item.updatedAt,
+                    "deleted" to item.deleted,
+                    "deleted_at" to item.deletedAt,
+                )
+                entriesRef.document(item.id).set(docData).await()
+                entryDao.upsert(item.copy(pendingSync = false, pendingAction = null))
             } catch (_: Exception) {
-                // Keep pendingSync = true for next retry
+                // Retry on next sync
             }
         }
 
-        // 3. Pull remote entries (last-modified wins)
-        val remoteEntries = api.getEntries(prefs.lastSyncIso)
-        for (remote in remoteEntries) {
-            val local = entryDao.getById(remote.id)
-            if (local == null || !local.pendingSync || remote.updatedAt >= local.updatedAt) {
+        // 3. Pull remote entries from Firestore (last-modified wins)
+        val snapshot = entriesRef.get().await()
+        for (doc in snapshot.documents) {
+            val id = doc.id
+            val type = doc.getString("type") ?: continue
+            val ciphertext = doc.getString("ciphertext") ?: continue
+            val nonce = doc.getString("nonce") ?: continue
+            val updatedAt = doc.getString("updated_at") ?: continue
+            val deleted = doc.getBoolean("deleted") ?: false
+            val deletedAt = doc.getString("deleted_at")
+
+            // Auto-purge expired remote trash >30 days
+            if (deleted && deletedAt != null && deletedAt < cutoff) {
+                runCatching { entriesRef.document(id).delete().await() }
+                entryDao.deleteById(id)
+                continue
+            }
+
+            val local = entryDao.getById(id)
+            if (local == null || !local.pendingSync || updatedAt >= local.updatedAt) {
                 entryDao.upsert(
                     EntryEntity(
-                        id = remote.id,
-                        type = remote.type,
-                        ciphertext = remote.ciphertext,
-                        nonce = remote.nonce,
-                        updatedAt = remote.updatedAt,
-                        deleted = remote.deleted,
-                        deletedAt = remote.deletedAt,
+                        id = id,
+                        type = type,
+                        ciphertext = ciphertext,
+                        nonce = nonce,
+                        updatedAt = updatedAt,
+                        deleted = deleted,
+                        deletedAt = deletedAt,
                         pendingSync = false,
                         pendingAction = null,
                     ),
@@ -353,7 +371,23 @@ class VaultRepository @Inject constructor(
     }
 
     suspend fun getLoginActivity(): List<ActivityDto> = withContext(Dispatchers.IO) {
-        api.getActivity()
+        val uid = firebase.auth().currentUser?.uid ?: return@withContext emptyList()
+        val snap = firebase.firestore()
+            .collection("users").document(uid)
+            .collection("activity")
+            .orderBy("time", Query.Direction.DESCENDING)
+            .limit(30)
+            .get()
+            .await()
+
+        snap.documents.mapNotNull { doc ->
+            ActivityDto(
+                id = doc.id,
+                client = doc.getString("client") ?: "app",
+                device = doc.getString("device") ?: "Unknown",
+                time = doc.getString("time") ?: "",
+            )
+        }
     }
 
     suspend fun exportEncryptedBackup(): String = withContext(Dispatchers.IO) {
@@ -420,13 +454,23 @@ class VaultRepository @Inject constructor(
             val currentKey = encryptionKey ?: return@withContext false
             if (!oldKeys.encryptionKey.contentEquals(currentKey)) return@withContext false
 
+            val user = firebase.auth().currentUser ?: return@withContext false
+            val email = prefs.userEmail ?: return@withContext false
+
             val newSalt = CryptoManager.generateSalt()
             val newSaltB64 = Base64.encodeToString(newSalt, Base64.NO_WRAP)
             val newKeys = CryptoManager.deriveKeys(newPassword, newSalt)
             val newAuthB64 = Base64.encodeToString(newKeys.authKey, Base64.NO_WRAP)
 
-            val resp = api.changePassword(ChangePasswordRequest(newSaltB64, newAuthB64))
-            if (!resp.isSuccessful) return@withContext false
+            user.updatePassword(newAuthB64).await()
+
+            val db = firebase.firestore()
+            db.collection("salts").document(emailHash(email))
+                .set(mapOf("kdf_salt" to newSaltB64))
+                .await()
+            db.collection("users").document(user.uid)
+                .update("kdf_salt", newSaltB64)
+                .await()
 
             val allEntries = entryDao.getAll()
             val nowIso = Instant.now().toString()
@@ -455,6 +499,7 @@ class VaultRepository @Inject constructor(
 
     suspend fun logout() = withContext(Dispatchers.IO) {
         lock()
+        runCatching { firebase.auth().signOut() }
         entryDao.clearAll()
         prefs.clearSession()
     }

@@ -65,6 +65,13 @@ data class EncryptedBackupFile(
     val entries: List<EncryptedBackupEntry>,
 )
 
+data class ActivityDto(
+    val id: String,
+    val client: String,
+    val device: String,
+    val time: String,
+)
+
 sealed class DecryptedVaultItem {
     abstract val id: String
     abstract val updatedAt: String

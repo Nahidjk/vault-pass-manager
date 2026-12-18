@@ -48,11 +48,16 @@ class VaultViewModel @Inject constructor(
         _message.value = "$label copied (auto-clears in ${prefs.clipboardClearSeconds}s)"
     }
 
-    fun register(email: String, masterPassword: String, serverUrl: String, onSuccess: () -> Unit) {
+    fun configureFirebase(apiKey: String, projectId: String, appId: String) {
+        repository.configureFirebase(apiKey, projectId, appId)
+        _message.value = "Firebase configuration saved"
+    }
+
+    fun register(email: String, masterPassword: String, onSuccess: () -> Unit) {
         viewModelScope.launch {
             _busy.value = true
             try {
-                repository.register(email, masterPassword, serverUrl)
+                repository.register(email, masterPassword)
                 onSuccess()
             } catch (e: Exception) {
                 _message.value = e.message ?: "Registration failed"
@@ -62,11 +67,11 @@ class VaultViewModel @Inject constructor(
         }
     }
 
-    fun login(email: String, masterPassword: String, serverUrl: String, onSuccess: () -> Unit) {
+    fun login(email: String, masterPassword: String, onSuccess: () -> Unit) {
         viewModelScope.launch {
             _busy.value = true
             try {
-                repository.login(email, masterPassword, serverUrl)
+                repository.login(email, masterPassword)
                 onSuccess()
             } catch (e: Exception) {
                 _message.value = e.message ?: "Login failed"
@@ -190,7 +195,7 @@ class VaultViewModel @Inject constructor(
                     _message.value = "Master password updated"
                     onDone()
                 } else {
-                    _message.value = "Incorrect current password or server error"
+                    _message.value = "Incorrect current password or Firebase error"
                 }
             } finally {
                 _busy.value = false

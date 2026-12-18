@@ -28,9 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.vault.passmanager.ui.components.GlassBackground
+import com.vault.passmanager.ui.components.VaultCard
 import com.vault.passmanager.ui.theme.VaultPrimary
 import com.vault.passmanager.ui.theme.VaultTextSecondary
-import com.vault.passmanager.ui.theme.VaultWhite
 
 @Composable
 fun LockScreen(
@@ -43,10 +44,10 @@ fun LockScreen(
     var showPasswordInput by remember { mutableStateOf(!biometricAvailable) }
     var password by remember { mutableStateOf("") }
 
+    GlassBackground {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(VaultWhite)
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -110,5 +111,6 @@ fun LockScreen(
                 }
             }
         }
+    }
     }
 }
