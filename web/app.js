@@ -1,0 +1,436 @@
+(function () {
+  "use strict";
+
+  // In-memory session state ONLY (never persisted to localStorage/sessionStorage)
+  let accessToken = null;
+  let cryptoKey = null;
+  let decryptedEntries = [];
+  let selectedId = null;
+  let activeFilter = "all";
+  let idleTimer = null;
+  let totpInterval = null;
+
+  const IDLE_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes idle auto-logout
+
+  const loginView = document.getElementById("login-view");
+  const vaultView = document.getElementById("vault-view");
+  const loginForm = document.getElementById("login-form");
+  const loginBtn = document.getElementById("login-btn");
+  const loginError = document.getElementById("login-error");
+  const serverUrlInput = document.getElementById("server-url");
+  const emailInput = document.getElementById("email");
+
+  // Default to current origin when served by FastAPI; editable when hosted on GitHub Pages
+  let apiBase = window.location.hostname.endsWith("github.io") ? "" : window.location.origin;
+  serverUrlInput.value = apiBase;
+  const passwordInput = document.getElementById("master-password");
+  const userEmailBadge = document.getElementById("user-email-badge");
+  const logoutBtn = document.getElementById("logout-btn");
+  const searchInput = document.getElementById("search-input");
+  const entriesList = document.getElementById("entries-list");
+  const detailEmpty = document.getElementById("detail-empty");
+  const detailContent = document.getElementById("detail-content");
+  const mobileSheet = document.getElementById("mobile-sheet");
+  const mobileBackdrop = document.getElementById("mobile-sheet-backdrop");
+  const sheetTitle = document.getElementById("sheet-title");
+  const sheetBody = document.getElementById("sheet-body");
+  const sheetCloseBtn = document.getElementById("sheet-close-btn");
+  const toastEl = document.getElementById("toast");
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    setTimeout(() => {
+      toastEl.hidden = true;
+    }, 2500);
+  }
+
+  function resetIdleTimer() {
+    if (!accessToken) return;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      logout("Logged out after 5 minutes of inactivity.");
+    }, IDLE_TIMEOUT_MS);
+  }
+
+  ["click", "keydown", "mousemove", "scroll", "touchstart"].forEach((evt) => {
+    document.addEventListener(evt, resetIdleTimer, { passive: true });
+  });
+
+  function logout(reason) {
+    accessToken = null;
+    cryptoKey = null;
+    decryptedEntries = [];
+    selectedId = null;
+    clearTimeout(idleTimer);
+    clearInterval(totpInterval);
+    passwordInput.value = "";
+    vaultView.hidden = true;
+    loginView.hidden = false;
+    closeMobileSheet();
+    if (reason) showToast(reason);
+  }
+
+  logoutBtn.addEventListener("click", () => logout("Logged out."));
+
+  loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    loginError.hidden = true;
+    loginBtn.disabled = true;
+    loginBtn.textContent = "Deriving keys...";
+
+    const email = emailInput.value.trim().toLowerCase();
+    const masterPassword = passwordInput.value;
+    apiBase = serverUrlInput.value.trim().replace(/\/+$/, "");
+
+    try {
+      const saltRes = await fetch(`${apiBase}/auth/salt?email=${encodeURIComponent(email)}`);
+      if (!saltRes.ok) throw new Error("Failed to fetch salt");
+      const { kdf_salt } = await saltRes.json();
+
+      const derived = await window.VaultCrypto.deriveKeys(masterPassword, kdf_salt);
+      passwordInput.value = "";
+
+      const loginRes = await fetch(`${apiBase}/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email,
+          auth_key: derived.authKeyB64,
+          client: "web",
+          device: navigator.userAgent.slice(0, 120),
+        }),
+      });
+
+      if (!loginRes.ok) {
+        const err = await loginRes.json().catch(() => ({}));
+        throw new Error(err.detail || "Invalid email or master password");
+      }
+
+      const tokenData = await loginRes.json();
+      accessToken = tokenData.access_token;
+      cryptoKey = derived.cryptoKey;
+      userEmailBadge.textContent = email;
+
+      await fetchAndDecryptEntries();
+
+      loginView.hidden = true;
+      vaultView.hidden = false;
+      resetIdleTimer();
+    } catch (err) {
+      loginError.textContent = err.message || "Login failed";
+      loginError.hidden = false;
+    } finally {
+      loginBtn.disabled = false;
+      loginBtn.textContent = "Unlock Vault";
+    }
+  });
+
+  async function fetchAndDecryptEntries() {
+    const res = await fetch(`${apiBase}/entries`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (res.status === 401) {
+      logout("Session expired. Please log in again.");
+      return;
+    }
+    if (!res.ok) throw new Error("Failed to load entries");
+
+    const rawEntries = await res.json();
+    const results = [];
+    for (const item of rawEntries) {
+      if (item.deleted) continue; // Hide Trash in read-only web
+      try {
+        const jsonStr = await window.VaultCrypto.decryptEntry(cryptoKey, item.ciphertext, item.nonce);
+        const data = JSON.parse(jsonStr);
+        results.push({ id: item.id, type: item.type, data });
+      } catch (_) {
+        // Skip entries that cannot be decrypted
+      }
+    }
+    decryptedEntries = results;
+    renderList();
+  }
+
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeFilter = btn.dataset.filter;
+      renderList();
+    });
+  });
+
+  searchInput.addEventListener("input", renderList);
+
+  function renderList() {
+    const q = searchInput.value.trim().toLowerCase();
+    const filtered = decryptedEntries.filter((e) => {
+      if (activeFilter !== "all" && e.type !== activeFilter) return false;
+      if (!q) return true;
+      if (e.type === "login") {
+        return (
+          (e.data.site || "").toLowerCase().includes(q) ||
+          (e.data.username || "").toLowerCase().includes(q) ||
+          (e.data.url || "").toLowerCase().includes(q)
+        );
+      }
+      return (
+        (e.data.title || "").toLowerCase().includes(q) ||
+        (e.data.body || "").toLowerCase().includes(q)
+      );
+    });
+
+    entriesList.innerHTML = "";
+    if (filtered.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "subtitle";
+      empty.textContent = "No matching items.";
+      entriesList.appendChild(empty);
+      return;
+    }
+
+    for (const item of filtered) {
+      const row = document.createElement("div");
+      row.className = "entry-row" + (item.id === selectedId ? " active" : "");
+
+      const title = item.type === "login" ? item.data.site || "Login" : item.data.title || "Note";
+      const sub = item.type === "login" ? item.data.username || "" : "Secure Note";
+
+      const avatar = document.createElement("div");
+      avatar.className = "avatar";
+      avatar.textContent = title.charAt(0).toUpperCase() || "?";
+
+      const meta = document.createElement("div");
+      meta.className = "entry-meta";
+      const tEl = document.createElement("div");
+      tEl.className = "entry-title";
+      tEl.textContent = title;
+      const sEl = document.createElement("div");
+      sEl.className = "entry-sub";
+      sEl.textContent = sub;
+      meta.appendChild(tEl);
+      meta.appendChild(sEl);
+
+      row.appendChild(avatar);
+      row.appendChild(meta);
+      row.addEventListener("click", () => selectEntry(item));
+      entriesList.appendChild(row);
+    }
+  }
+
+  function createCopyField(label, value, secret = false) {
+    const row = document.createElement("div");
+    row.className = "field-row";
+
+    const left = document.createElement("div");
+    const lbl = document.createElement("div");
+    lbl.className = "field-label";
+    lbl.textContent = label;
+    const val = document.createElement("div");
+    val.className = "field-val" + (secret ? " mono" : "");
+    let revealed = !secret;
+    val.textContent = revealed ? value || "-" : "••••••••••••";
+    left.appendChild(lbl);
+    left.appendChild(val);
+
+    const actions = document.createElement("div");
+    if (secret && value) {
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = "btn-text";
+      toggleBtn.textContent = "Show";
+      toggleBtn.addEventListener("click", () => {
+        revealed = !revealed;
+        val.textContent = revealed ? value : "••••••••••••";
+        toggleBtn.textContent = revealed ? "Hide" : "Show";
+      });
+      actions.appendChild(toggleBtn);
+    }
+    if (value) {
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn-text";
+      copyBtn.textContent = "Copy";
+      copyBtn.addEventListener("click", async () => {
+        await navigator.clipboard.writeText(value);
+        showToast(`${label} copied`);
+      });
+      actions.appendChild(copyBtn);
+    }
+
+    row.appendChild(left);
+    row.appendChild(actions);
+    return row;
+  }
+
+  function buildDetailDom(item) {
+    clearInterval(totpInterval);
+    const wrap = document.createElement("div");
+
+    if (item.type === "note") {
+      const card = document.createElement("div");
+      card.className = "detail-card";
+      const h = document.createElement("h2");
+      h.textContent = item.data.title || "Secure Note";
+      const body = document.createElement("p");
+      body.style.whiteSpace = "pre-wrap";
+      body.textContent = item.data.body || "";
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn-outline";
+      copyBtn.textContent = "Copy note";
+      copyBtn.addEventListener("click", async () => {
+        await navigator.clipboard.writeText(item.data.body || "");
+        showToast("Note copied");
+      });
+      card.appendChild(h);
+      card.appendChild(body);
+      card.appendChild(copyBtn);
+      wrap.appendChild(card);
+      return wrap;
+    }
+
+    const d = item.data;
+    const mainCard = document.createElement("div");
+    mainCard.className = "detail-card";
+    const h = document.createElement("h2");
+    h.textContent = d.site || "Login";
+    mainCard.appendChild(h);
+    mainCard.appendChild(createCopyField("Username", d.username));
+    mainCard.appendChild(createCopyField("Password", d.password, true));
+    if (d.url) mainCard.appendChild(createCopyField("Website", d.url));
+    wrap.appendChild(mainCard);
+
+    if (d.totpSecret) {
+      const totpCard = document.createElement("div");
+      totpCard.className = "detail-card";
+      const box = document.createElement("div");
+      box.className = "totp-box";
+
+      const left = document.createElement("div");
+      const lbl = document.createElement("div");
+      lbl.className = "field-label";
+      lbl.textContent = "2FA Verification Code";
+      const codeEl = document.createElement("div");
+      codeEl.className = "totp-code";
+      codeEl.textContent = "------";
+      left.appendChild(lbl);
+      left.appendChild(codeEl);
+
+      const right = document.createElement("div");
+      const remEl = document.createElement("span");
+      remEl.className = "field-label";
+      remEl.style.marginRight = "10px";
+      const copyTotp = document.createElement("button");
+      copyTotp.type = "button";
+      copyTotp.className = "btn-text";
+      copyTotp.textContent = "Copy";
+      let latestCode = "";
+      copyTotp.addEventListener("click", async () => {
+        if (latestCode) {
+          await navigator.clipboard.writeText(latestCode);
+          showToast("2FA code copied");
+        }
+      });
+      right.appendChild(remEl);
+      right.appendChild(copyTotp);
+
+      box.appendChild(left);
+      box.appendChild(right);
+      totpCard.appendChild(box);
+      wrap.appendChild(totpCard);
+
+      const updateTotp = async () => {
+        const res = await window.VaultCrypto.generateTotp(d.totpSecret);
+        latestCode = res.code;
+        codeEl.textContent = res.code.length === 6 ? `${res.code.slice(0, 3)} ${res.code.slice(3)}` : res.code;
+        remEl.textContent = `${res.remaining}s`;
+      };
+      updateTotp();
+      totpInterval = setInterval(updateTotp, 1000);
+    }
+
+    if (d.recoveryEmail || d.recoveryPhone) {
+      const recCard = document.createElement("div");
+      recCard.className = "detail-card";
+      if (d.recoveryEmail) recCard.appendChild(createCopyField("Recovery Email", d.recoveryEmail));
+      if (d.recoveryPhone) recCard.appendChild(createCopyField("Recovery Phone", d.recoveryPhone));
+      wrap.appendChild(recCard);
+    }
+
+    if (Array.isArray(d.backupCodes) && d.backupCodes.length > 0) {
+      const bcCard = document.createElement("div");
+      bcCard.className = "detail-card";
+      const bcTitle = document.createElement("div");
+      bcTitle.className = "field-label";
+      bcTitle.textContent = "Backup Codes (read-only)";
+      bcCard.appendChild(bcTitle);
+
+      for (const bc of d.backupCodes) {
+        const row = document.createElement("div");
+        row.className = "field-row";
+        const codeSpan = document.createElement("span");
+        codeSpan.className = "mono" + (bc.used ? " code-used" : "");
+        codeSpan.textContent = bc.code + (bc.used ? " (used)" : "");
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn-text";
+        copyBtn.textContent = "Copy";
+        copyBtn.addEventListener("click", async () => {
+          await navigator.clipboard.writeText(bc.code);
+          showToast("Backup code copied");
+        });
+        row.appendChild(codeSpan);
+        row.appendChild(copyBtn);
+        bcCard.appendChild(row);
+      }
+      wrap.appendChild(bcCard);
+    }
+
+    if (Array.isArray(d.customFields) && d.customFields.length > 0) {
+      const cfCard = document.createElement("div");
+      cfCard.className = "detail-card";
+      for (const cf of d.customFields) {
+        cfCard.appendChild(createCopyField(cf.label, cf.value));
+      }
+      wrap.appendChild(cfCard);
+    }
+
+    if (d.note) {
+      const noteCard = document.createElement("div");
+      noteCard.className = "detail-card";
+      noteCard.appendChild(createCopyField("Note", d.note));
+      wrap.appendChild(noteCard);
+    }
+
+    return wrap;
+  }
+
+  function selectEntry(item) {
+    selectedId = item.id;
+    renderList();
+
+    const dom = buildDetailDom(item);
+    if (window.innerWidth <= 768) {
+      sheetTitle.textContent = item.type === "login" ? item.data.site || "Details" : item.data.title || "Note";
+      sheetBody.innerHTML = "";
+      sheetBody.appendChild(dom);
+      mobileBackdrop.hidden = false;
+      mobileSheet.hidden = false;
+    } else {
+      detailEmpty.hidden = true;
+      detailContent.hidden = false;
+      detailContent.innerHTML = "";
+      detailContent.appendChild(dom);
+    }
+  }
+
+  function closeMobileSheet() {
+    mobileBackdrop.hidden = true;
+    mobileSheet.hidden = true;
+  }
+
+  sheetCloseBtn.addEventListener("click", closeMobileSheet);
+  mobileBackdrop.addEventListener("click", closeMobileSheet);
+})();

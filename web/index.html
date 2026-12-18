@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vault - Read-Only Web Access</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Login View -->
+    <section id="login-view" class="login-container">
+      <div class="card login-card">
+        <h1>Vault</h1>
+        <p class="subtitle">Read-only web access. Decrypted locally in your browser.</p>
+        <form id="login-form" autocomplete="off">
+          <label for="server-url">Server URL</label>
+          <input id="server-url" type="url" required placeholder="https://your-server.example.com" />
+
+          <label for="email">Email</label>
+          <input id="email" type="email" required placeholder="you@example.com" />
+
+          <label for="master-password">Master Password</label>
+          <input id="master-password" type="password" required placeholder="Enter master password" />
+
+          <button id="login-btn" type="submit" class="btn-primary">Unlock Vault</button>
+          <p id="login-error" class="error-text" hidden></p>
+        </form>
+      </div>
+    </section>
+
+    <!-- Vault View -->
+    <section id="vault-view" class="vault-shell" hidden>
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="brand">Vault</span>
+          <span id="user-email-badge" class="badge"></span>
+        </div>
+        <button id="logout-btn" type="button" class="btn-outline">Log out</button>
+      </header>
+
+      <div class="readonly-banner">
+        To add or edit passwords, use the mobile app.
+      </div>
+
+      <div class="vault-layout">
+        <aside class="list-pane">
+          <div class="search-wrap">
+            <input id="search-input" type="search" placeholder="Search passwords and notes" />
+          </div>
+          <div class="filter-tabs">
+            <button type="button" class="tab-btn active" data-filter="all">All</button>
+            <button type="button" class="tab-btn" data-filter="login">Passwords</button>
+            <button type="button" class="tab-btn" data-filter="note">Notes</button>
+          </div>
+          <div id="entries-list" class="entries-list"></div>
+        </aside>
+
+        <main id="detail-pane" class="detail-pane">
+          <div id="detail-empty" class="detail-empty">
+            Select an item to view details.
+          </div>
+          <div id="detail-content" class="detail-content" hidden></div>
+        </main>
+      </div>
+
+      <!-- Mobile Bottom Sheet -->
+      <div id="mobile-sheet-backdrop" class="sheet-backdrop" hidden></div>
+      <div id="mobile-sheet" class="mobile-sheet" hidden>
+        <div class="sheet-header">
+          <span id="sheet-title" class="sheet-title">Details</span>
+          <button id="sheet-close-btn" type="button" class="btn-text">Close</button>
+        </div>
+        <div id="sheet-body"></div>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="vendor/argon2.js"></script>
+  <script src="crypto.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

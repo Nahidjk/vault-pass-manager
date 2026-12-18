@@ -1,0 +1,2 @@
+-keep class com.lambdapioneer.argon2kt.** { *; }
+-keep class com.vault.passmanager.data.model.** { *; }
