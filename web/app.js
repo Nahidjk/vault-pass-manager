@@ -33,6 +33,7 @@
   const sheetCloseBtn = document.getElementById("sheet-close-btn");
   const toastEl = document.getElementById("toast");
 
+  const statusBar = document.getElementById("firebase-status-bar");
   const statusText = document.getElementById("firebase-status-text");
   const toggleConfigBtn = document.getElementById("toggle-config-btn");
   const configPanel = document.getElementById("firebase-config-panel");
@@ -70,12 +71,18 @@
         apiKey: cfg.apiKey,
         authDomain: cfg.authDomain || `${cfg.projectId}.firebaseapp.com`,
         projectId: cfg.projectId,
+        storageBucket: cfg.storageBucket,
+        messagingSenderId: cfg.messagingSenderId,
         appId: cfg.appId,
+        measurementId: cfg.measurementId,
       });
     } else {
       fbApp = firebase.app();
     }
     statusText.textContent = `Firebase: ${cfg.projectId}`;
+    if (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey) {
+      statusBar.hidden = true;
+    }
     return true;
   }
 

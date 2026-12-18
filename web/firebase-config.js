@@ -1,8 +1,9 @@
-// Paste your Firebase Web App config here (from Firebase Console > Project Settings)
-// Or configure it directly in the "Firebase Setup" panel on the login screen.
 window.FIREBASE_CONFIG = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  appId: ""
+  apiKey: "AIzaSyCpRfEPMFjQ8aCCG3ZC7x4ZaNfKKz7Slcc",
+  authDomain: "password-my.firebaseapp.com",
+  projectId: "password-my",
+  storageBucket: "password-my.firebasestorage.app",
+  messagingSenderId: "29339556474",
+  appId: "1:29339556474:web:7e736eccb815b7a425b9c3",
+  measurementId: "G-BLTGV6M6LN"
 };

@@ -14,15 +14,17 @@ class PreferencesManager @Inject constructor(
         context.getSharedPreferences("vault_prefs", Context.MODE_PRIVATE)
 
     var firebaseApiKey: String
-        get() = prefs.getString("firebase_api_key", "") ?: ""
+        get() = prefs.getString("firebase_api_key", "AIzaSyCpRfEPMFjQ8aCCG3ZC7x4ZaNfKKz7Slcc")
+            ?: "AIzaSyCpRfEPMFjQ8aCCG3ZC7x4ZaNfKKz7Slcc"
         set(value) = prefs.edit().putString("firebase_api_key", value.trim()).apply()
 
     var firebaseProjectId: String
-        get() = prefs.getString("firebase_project_id", "") ?: ""
+        get() = prefs.getString("firebase_project_id", "password-my") ?: "password-my"
         set(value) = prefs.edit().putString("firebase_project_id", value.trim()).apply()
 
     var firebaseAppId: String
-        get() = prefs.getString("firebase_app_id", "") ?: ""
+        get() = prefs.getString("firebase_app_id", "1:29339556474:web:7e736eccb815b7a425b9c3")
+            ?: "1:29339556474:web:7e736eccb815b7a425b9c3"
         set(value) = prefs.edit().putString("firebase_app_id", value.trim()).apply()
 
     val isFirebaseConfigured: Boolean
