@@ -19,12 +19,18 @@
   }
 
   async function deriveKeys(masterPassword, saltB64) {
-    const enc = new TextEncoder();
-    const passBytes = enc.encode(masterPassword);
     const saltBytes = b64ToBytes(saltB64);
 
-    // Argon2id: t=3, m=65536 KiB, p=1, len=64
-    const derived = global.VaultArgon2.hash(passBytes, saltBytes, 3, 65536, 1, 64);
+    // Argon2id WASM (hash-wasm): t=3, m=65536 KiB, p=1, len=64
+    const derived = await global.hashwasm.argon2id({
+      password: masterPassword,
+      salt: saltBytes,
+      parallelism: 1,
+      iterations: 3,
+      memorySize: 65536,
+      hashLength: 64,
+      outputType: "binary",
+    });
     const encKeyBytes = derived.slice(0, 32);
     const authKeyBytes = derived.slice(32, 64);
 
@@ -37,7 +43,6 @@
     );
 
     // Zero sensitive raw bytes
-    passBytes.fill(0);
     encKeyBytes.fill(0);
     derived.fill(0);
 
