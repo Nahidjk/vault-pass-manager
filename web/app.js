@@ -17,6 +17,7 @@
   const vaultView = document.getElementById("vault-view");
   const loginForm = document.getElementById("login-form");
   const loginBtn = document.getElementById("login-btn");
+  const demoBtn = document.getElementById("demo-btn");
   const loginError = document.getElementById("login-error");
   const emailInput = document.getElementById("email");
   const passwordInput = document.getElementById("master-password");
@@ -161,6 +162,73 @@
   }
 
   logoutBtn.addEventListener("click", () => logout("Logged out."));
+
+  demoBtn.addEventListener("click", () => {
+    decryptedEntries = [
+      {
+        id: "demo-1",
+        type: "login",
+        data: {
+          site: "GitHub",
+          category: "website",
+          url: "https://github.com",
+          username: "nahid.dev@example.com",
+          password: "G9#vK2!mP8@qL4$zR7",
+          totpSecret: "JBSWY3DPEHPK3PXP",
+          recoveryEmail: "backup.nahid@example.com",
+          backupCodes: [
+            { code: "8492-1048", used: false },
+            { code: "3910-5582", used: true },
+          ],
+          note: "Developer GitHub account with 2FA enabled.",
+        },
+      },
+      {
+        id: "demo-2",
+        type: "login",
+        data: {
+          site: "Facebook",
+          category: "app",
+          packageName: "com.facebook.katana",
+          username: "nahid.fb@example.com",
+          password: "Fb!92xL#44qP8&mN",
+          recoveryPhone: "+880 1700-000000",
+        },
+      },
+      {
+        id: "demo-3",
+        type: "login",
+        data: {
+          site: "Office Work Account",
+          category: "account",
+          username: "emp_2048",
+          password: "Work#2026!SecurePass",
+          customFields: [
+            { label: "Department", value: "Engineering" },
+            { label: "PIN", value: "4829" },
+          ],
+          note: "Internal workstation login.",
+        },
+      },
+      {
+        id: "demo-4",
+        type: "note",
+        data: {
+          title: "Router & Backup Wi-Fi Keys",
+          body: "Home 5GHz SSID: VaultNet_5G\nPassphrase: Correct-Horse-Battery-2026\nRouter Admin PIN: 9042",
+        },
+      },
+    ];
+    userEmailBadge.textContent = "demo@vault.local (Demo)";
+    loginView.hidden = true;
+    vaultView.hidden = false;
+    activeFilter = "all";
+    document.querySelectorAll(".tab-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.filter === "all");
+    });
+    renderList();
+    showToast("Demo Vault loaded (read-only preview).");
+  });
 
   loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
