@@ -46,9 +46,29 @@ class PreferencesManager @Inject constructor(
         get() = prefs.getString("wrapped_vault_key_iv", null)
         set(value) = prefs.edit().putString("wrapped_vault_key_iv", value).apply()
 
+    var fingerprintEnabled: Boolean
+        get() = prefs.getBoolean("fingerprint_enabled", prefs.getBoolean("biometric_enabled", false))
+        set(value) {
+            prefs.edit().putBoolean("fingerprint_enabled", value).apply()
+            prefs.edit().putBoolean("biometric_enabled", value || faceEnabled).apply()
+        }
+
+    var faceEnabled: Boolean
+        get() = prefs.getBoolean("face_enabled", false)
+        set(value) {
+            prefs.edit().putBoolean("face_enabled", value).apply()
+            prefs.edit().putBoolean("biometric_enabled", fingerprintEnabled || value).apply()
+        }
+
     var biometricEnabled: Boolean
-        get() = prefs.getBoolean("biometric_enabled", false)
-        set(value) = prefs.edit().putBoolean("biometric_enabled", value).apply()
+        get() = fingerprintEnabled || faceEnabled
+        set(value) {
+            prefs.edit()
+                .putBoolean("biometric_enabled", value)
+                .putBoolean("fingerprint_enabled", value)
+                .putBoolean("face_enabled", value)
+                .apply()
+        }
 
     var autoLockSeconds: Int
         get() = prefs.getInt("auto_lock_seconds", 60)

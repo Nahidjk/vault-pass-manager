@@ -242,10 +242,20 @@
 
   searchInput.addEventListener("input", renderList);
 
+  function resolveCategory(item) {
+    if (item.type === "note") return "note";
+    const d = item.data || {};
+    if (d.category) return d.category.toLowerCase();
+    if (d.packageName) return "app";
+    if (d.url) return "website";
+    return "account";
+  }
+
   function renderList() {
     const q = searchInput.value.trim().toLowerCase();
     const filtered = decryptedEntries.filter((e) => {
-      if (activeFilter !== "all" && e.type !== activeFilter) return false;
+      const cat = resolveCategory(e);
+      if (activeFilter !== "all" && cat !== activeFilter) return false;
       if (!q) return true;
       if (e.type === "login") {
         return (
@@ -270,21 +280,28 @@
     }
 
     for (const item of filtered) {
+      const cat = resolveCategory(item);
       const row = document.createElement("div");
       row.className = "entry-row" + (item.id === selectedId ? " active" : "");
 
       const title = item.type === "login" ? item.data.site || "Login" : item.data.title || "Note";
-      const sub = item.type === "login" ? item.data.username || "" : "Secure Note";
+      const sub = item.type === "login" ? item.data.username || cat : "Secure Note";
 
       const avatar = document.createElement("div");
-      avatar.className = "avatar";
-      avatar.textContent = title.charAt(0).toUpperCase() || "?";
+      avatar.className = `avatar avatar-${cat}`;
+      avatar.textContent =
+        cat === "website" ? "W" : cat === "app" ? "A" : cat === "note" ? "N" : "U";
 
       const meta = document.createElement("div");
       meta.className = "entry-meta";
       const tEl = document.createElement("div");
       tEl.className = "entry-title";
       tEl.textContent = title;
+      const pill = document.createElement("span");
+      pill.className = "cat-pill";
+      pill.textContent = cat.charAt(0).toUpperCase() + cat.slice(1);
+      tEl.appendChild(pill);
+
       const sEl = document.createElement("div");
       sEl.className = "entry-sub";
       sEl.textContent = sub;

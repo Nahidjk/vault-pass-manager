@@ -21,6 +21,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +52,7 @@ fun AddEditLoginScreen(
     onSave: (LoginPayload) -> Unit,
 ) {
     var site by remember { mutableStateOf(existingPayload?.site.orEmpty()) }
+    var category by remember { mutableStateOf(existingPayload?.resolvedCategory() ?: "website") }
     var url by remember { mutableStateOf(existingPayload?.url.orEmpty()) }
     var packageName by remember { mutableStateOf(existingPayload?.packageName.orEmpty()) }
     var username by remember { mutableStateOf(existingPayload?.username.orEmpty()) }
@@ -89,6 +93,15 @@ fun AddEditLoginScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                listOf("website" to "Website", "app" to "App", "account" to "Account").forEachIndexed { idx, (key, label) ->
+                    SegmentedButton(
+                        selected = category == key,
+                        onClick = { category = key },
+                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = 3),
+                    ) { Text(label) }
+                }
+            }
             OutlinedTextField(
                 value = site,
                 onValueChange = { site = it },
@@ -246,6 +259,7 @@ fun AddEditLoginScreen(
                     onSave(
                         LoginPayload(
                             site = site.trim(),
+                            category = category,
                             url = url.trim(),
                             packageName = packageName.trim(),
                             username = username.trim(),

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,24 +14,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,15 +45,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.vault.passmanager.data.model.DecryptedVaultItem
+import com.vault.passmanager.ui.components.CategoryIconBadge
 import com.vault.passmanager.ui.components.GlassBackground
-import com.vault.passmanager.ui.components.LetterAvatar
 import com.vault.passmanager.ui.components.VaultCard
 import com.vault.passmanager.ui.theme.VaultBorder
+import com.vault.passmanager.ui.theme.VaultChipBlueBg
+import com.vault.passmanager.ui.theme.VaultChipDark
 import com.vault.passmanager.ui.theme.VaultPrimary
-import com.vault.passmanager.ui.theme.VaultSurface
 import com.vault.passmanager.ui.theme.VaultTextSecondary
 import com.vault.passmanager.ui.theme.VaultWarning
 import com.vault.passmanager.ui.theme.VaultWhite
@@ -57,131 +68,181 @@ fun VaultScreen(
     logins: List<DecryptedVaultItem.Login>,
     onEntryClick: (String) -> Unit,
     onAddClick: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onCopyPassword: (DecryptedVaultItem.Login) -> Unit,
+    onDeleteEntry: (String) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
-    var selectedFolder by remember { mutableStateOf("All") }
+    var selectedCategory by remember { mutableStateOf("All") }
+    var favoritesOnly by remember { mutableStateOf(false) }
 
-    val folders = remember(logins) {
-        listOf("All") + logins.map { it.data.folder.ifBlank { "General" } }.distinct().sorted()
-    }
+    val categories = listOf("All", "Website", "App", "Account")
 
-    val filtered = remember(logins, query, selectedFolder) {
+    val filtered = remember(logins, query, selectedCategory, favoritesOnly) {
         logins.filter { item ->
-            val matchesFolder = selectedFolder == "All" ||
-                item.data.folder.ifBlank { "General" } == selectedFolder
+            val catMatch = selectedCategory == "All" ||
+                item.data.resolvedCategory().equals(selectedCategory, ignoreCase = true)
+            val favMatch = !favoritesOnly || item.data.favorite
             val q = query.trim().lowercase()
-            val matchesQuery = q.isEmpty() ||
+            val queryMatch = q.isEmpty() ||
                 item.data.site.lowercase().contains(q) ||
                 item.data.username.lowercase().contains(q) ||
                 item.data.url.lowercase().contains(q)
-            matchesFolder && matchesQuery
-        }.sortedWith(compareByDescending<DecryptedVaultItem.Login> { it.data.favorite }.thenBy { it.data.site.lowercase() })
+            catMatch && favMatch && queryMatch
+        }.sortedWith(
+            compareByDescending<DecryptedVaultItem.Login> { it.data.favorite }
+                .thenByDescending { it.updatedAt },
+        )
     }
 
-    val favorites = filtered.filter { it.data.favorite }
-    val others = filtered.filter { !it.data.favorite }
-
-    Scaffold(
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = onAddClick,
-                containerColor = VaultPrimary,
-                contentColor = VaultWhite,
-            ) {
-                Icon(Icons.Outlined.Add, contentDescription = "Add password")
-            }
-        },
-    ) { padding ->
-        GlassBackground {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp),
-        ) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text("Passwords", style = MaterialTheme.typography.headlineMedium)
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Search passwords") },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(28.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = VaultSurface,
-                    unfocusedContainerColor = VaultSurface,
-                    focusedBorderColor = VaultPrimary,
-                    unfocusedBorderColor = VaultSurface,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
+    GlassBackground {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .fillMaxSize()
+                    .padding(horizontal = 18.dp),
             ) {
-                folders.forEach { folder ->
-                    FilterChip(
-                        selected = selectedFolder == folder,
-                        onClick = { selectedFolder = folder },
-                        label = { Text(folder) },
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "My Vault",
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = VaultPrimary,
+                        ) {
+                            Text(
+                                text = "${logins.size} Saved",
+                                color = VaultWhite,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Outlined.Settings, contentDescription = "Settings")
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Search + Filter square button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Search...") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.White.copy(alpha = 0.9f),
+                            unfocusedContainerColor = Color.White.copy(alpha = 0.9f),
+                            focusedBorderColor = VaultPrimary,
+                            unfocusedBorderColor = VaultBorder,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Surface(
+                        onClick = { favoritesOnly = !favoritesOnly },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (favoritesOnly) VaultChipBlueBg else Color.White.copy(alpha = 0.9f),
+                        border = BorderStroke(1.dp, if (favoritesOnly) VaultPrimary else VaultBorder),
+                        modifier = Modifier.size(54.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.FilterList,
+                                contentDescription = "Filter favorites",
+                                tint = if (favoritesOnly) VaultPrimary else VaultTextSecondary,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Category chips (All, Website, App, Account)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    categories.forEach { cat ->
+                        val selected = selectedCategory == cat
+                        Surface(
+                            onClick = { selectedCategory = cat },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) VaultChipDark else VaultChipBlueBg,
+                        ) {
+                            Text(
+                                text = if (cat == "All") "All tags" else cat,
+                                color = if (selected) VaultWhite else VaultPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    itemsIndexed(filtered, key = { _, item -> item.id }) { index, item ->
+                        LoginListRow(
+                            item = item,
+                            isNew = index == 0,
+                            onClick = { onEntryClick(item.id) },
+                            onCopyPassword = { onCopyPassword(item) },
+                            onDelete = { onDeleteEntry(item.id) },
+                        )
+                    }
+
+                    if (filtered.isEmpty()) {
+                        item {
+                            VaultCard {
+                                Text(
+                                    text = "No passwords found. Tap + Add Password below.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = 88.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            // Centered pill CTA button at the bottom
+            Button(
+                onClick = onAddClick,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = VaultPrimary),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 16.dp)
+                    .height(48.dp),
             ) {
-                if (favorites.isNotEmpty()) {
-                    item {
-                        Text(
-                            text = "Favorites",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = VaultTextSecondary,
-                            modifier = Modifier.padding(vertical = 4.dp),
-                        )
-                    }
-                    items(favorites, key = { "fav_${it.id}" }) { item ->
-                        LoginListRow(item = item, onClick = { onEntryClick(item.id) })
-                    }
-                }
-
-                if (others.isNotEmpty()) {
-                    item {
-                        Text(
-                            text = if (favorites.isNotEmpty()) "All Passwords" else "Saved Passwords",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = VaultTextSecondary,
-                            modifier = Modifier.padding(vertical = 4.dp),
-                        )
-                    }
-                    items(others, key = { it.id }) { item ->
-                        LoginListRow(item = item, onClick = { onEntryClick(item.id) })
-                    }
-                }
-
-                if (filtered.isEmpty()) {
-                    item {
-                        Text(
-                            text = "No passwords found. Tap + to add one.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(top = 32.dp),
-                        )
-                    }
-                }
+                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Add Password", fontWeight = FontWeight.Medium)
             }
-        }
         }
     }
 }
@@ -189,40 +250,103 @@ fun VaultScreen(
 @Composable
 private fun LoginListRow(
     item: DecryptedVaultItem.Login,
+    isNew: Boolean,
     onClick: () -> Unit,
+    onCopyPassword: () -> Unit,
+    onDelete: () -> Unit,
 ) {
-    VaultCard(
-        modifier = Modifier.clickable(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+    var menuExpanded by remember { mutableStateOf(false) }
+    val cat = item.data.resolvedCategory()
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        VaultCard(
+            modifier = Modifier.clickable(onClick = onClick),
         ) {
-            LetterAvatar(name = item.data.site)
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.data.site,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (item.data.username.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CategoryIconBadge(category = cat)
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = item.data.site,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (item.data.favorite) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.Star,
+                                contentDescription = "Favorite",
+                                tint = VaultWarning,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    val sub = buildString {
+                        if (item.data.username.isNotBlank()) append(item.data.username)
+                        else append(cat.replaceFirstChar { it.uppercase() })
+                        append(" • ")
+                        append(item.updatedAt.take(10))
+                    }
                     Text(
-                        text = item.data.username,
+                        text = sub,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "Options", tint = VaultTextSecondary)
+                    }
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("View details") },
+                            onClick = {
+                                menuExpanded = false
+                                onClick()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Copy password") },
+                            onClick = {
+                                menuExpanded = false
+                                onCopyPassword()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Move to Trash") },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            },
+                        )
+                    }
+                }
             }
-            if (item.data.favorite) {
-                Icon(
-                    imageVector = Icons.Outlined.Star,
-                    contentDescription = "Favorite",
-                    tint = VaultWarning,
-                )
-            }
+        }
+
+        if (isNew) {
+            Text(
+                text = "NEW",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = VaultPrimary,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 14.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFFDCE7FF))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
         }
     }
 }

@@ -16,9 +16,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,7 +53,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 private val AvatarPalette = listOf(
-    Color(0xFF1A73E8),
+    Color(0xFF3B5BFD),
     Color(0xFF1E8E3E),
     Color(0xFFD93025),
     Color(0xFFF29900),
@@ -66,9 +72,9 @@ fun GlassBackground(
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFFF7FAFF),
+                        Color(0xFFF9FBFF),
                         Color(0xFFFFFFFF),
-                        Color(0xFFEEF4FF),
+                        Color(0xFFF1F5FF),
                     ),
                     start = Offset(0f, 0f),
                     end = Offset(1200f, 2200f),
@@ -76,6 +82,34 @@ fun GlassBackground(
             ),
         content = content,
     )
+}
+
+@Composable
+fun CategoryIconBadge(
+    category: String,
+    size: Dp = 44.dp,
+) {
+    val (bg, tint, icon) = when (category.lowercase()) {
+        "website" -> Triple(Color(0xFFFDECEF), Color(0xFFE11D48), Icons.Outlined.Language)
+        "app" -> Triple(Color(0xFFEBF2FF), Color(0xFF3B5BFD), Icons.Outlined.Apps)
+        "note" -> Triple(Color(0xFFFFF3E6), Color(0xFFEA580C), Icons.Outlined.Folder)
+        else -> Triple(Color(0xFFECFDF5), Color(0xFF059669), Icons.Outlined.Person)
+    }
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(bg),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = category,
+            tint = tint,
+            modifier = Modifier.size(22.dp),
+        )
+    }
 }
 
 @Composable
@@ -92,12 +126,12 @@ fun LetterAvatar(
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        color.copy(alpha = 0.22f),
-                        color.copy(alpha = 0.10f),
+                        color.copy(alpha = 0.20f),
+                        color.copy(alpha = 0.08f),
                     ),
                 ),
             )
-            .border(1.dp, color.copy(alpha = 0.28f), CircleShape),
+            .border(1.dp, color.copy(alpha = 0.25f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -112,21 +146,21 @@ fun LetterAvatar(
 @Composable
 fun VaultCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = Color.White.copy(alpha = 0.78f),
+    containerColor: Color = Color.White.copy(alpha = 0.84f),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
         modifier = modifier
             .fillMaxWidth()
             .shadow(
-                elevation = 8.dp,
-                shape = RoundedCornerShape(18.dp),
-                ambientColor = Color(0xFF1A73E8).copy(alpha = 0.10f),
-                spotColor = Color(0xFF1A73E8).copy(alpha = 0.10f),
+                elevation = 6.dp,
+                shape = RoundedCornerShape(16.dp),
+                ambientColor = Color(0xFF3B5BFD).copy(alpha = 0.08f),
+                spotColor = Color(0xFF3B5BFD).copy(alpha = 0.08f),
             ),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.92f)),
+        border = BorderStroke(1.dp, VaultBorder),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp), content = content)
@@ -157,8 +191,8 @@ fun TotpLiveRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF1A73E8).copy(alpha = 0.08f))
-            .border(1.dp, Color(0xFF1A73E8).copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+            .background(VaultPrimary.copy(alpha = 0.08f))
+            .border(1.dp, VaultPrimary.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -70,8 +70,10 @@ class MainActivity : FragmentActivity() {
             VaultTheme {
                 VaultAppRoot(
                     viewModel = viewModel,
-                    onPromptBiometricUnlock = { showBiometricUnlockPrompt() },
-                    onPromptBiometricEnable = { showBiometricEnablePrompt() },
+                    onPromptFingerprintUnlock = { showBiometricUnlockPrompt("Fingerprint Verification") },
+                    onPromptFaceUnlock = { showBiometricUnlockPrompt("Face Verification") },
+                    onPromptFingerprintEnable = { showBiometricEnablePrompt(isFace = false) },
+                    onPromptFaceEnable = { showBiometricEnablePrompt(isFace = true) },
                     onShareBackup = { jsonText -> shareEncryptedBackup(jsonText) },
                 )
             }
@@ -97,27 +99,27 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun showBiometricEnablePrompt() {
+    private fun showBiometricEnablePrompt(isFace: Boolean) {
         val ivCipher = runCatching { CryptoManager.getBiometricEncryptCipher() }.getOrNull() ?: return
         val prompt = BiometricPrompt(
             this,
             ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    result.cryptoObject?.cipher?.let { viewModel.enableBiometric(it) }
+                    result.cryptoObject?.cipher?.let { viewModel.enableBiometric(it, isFace = isFace) }
                 }
             },
         )
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Enable biometric unlock")
-            .setSubtitle("Verify your fingerprint or face to wrap your vault key")
+            .setTitle(if (isFace) "Enable Face Verify" else "Enable Fingerprint Verify")
+            .setSubtitle("Verify your ${if (isFace) "face" else "fingerprint"} to wrap your vault key")
             .setNegativeButtonText("Cancel")
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .build()
         prompt.authenticate(info, BiometricPrompt.CryptoObject(ivCipher))
     }
 
-    private fun showBiometricUnlockPrompt() {
+    private fun showBiometricUnlockPrompt(title: String) {
         val ivB64 = viewModel.prefs.wrappedVaultKeyIvB64 ?: return
         val cipher = runCatching { CryptoManager.getBiometricDecryptCipher(ivB64) }.getOrNull() ?: return
         val prompt = BiometricPrompt(
@@ -132,8 +134,8 @@ class MainActivity : FragmentActivity() {
             },
         )
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Vault")
-            .setSubtitle("Authenticate with biometrics")
+            .setTitle(title)
+            .setSubtitle("Authenticate to unlock your vault")
             .setNegativeButtonText("Use master password")
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .build()
@@ -153,8 +155,10 @@ class MainActivity : FragmentActivity() {
 @Composable
 private fun VaultAppRoot(
     viewModel: VaultViewModel,
-    onPromptBiometricUnlock: () -> Unit,
-    onPromptBiometricEnable: () -> Unit,
+    onPromptFingerprintUnlock: () -> Unit,
+    onPromptFaceUnlock: () -> Unit,
+    onPromptFingerprintEnable: () -> Unit,
+    onPromptFaceEnable: () -> Unit,
     onShareBackup: (String) -> Unit,
 ) {
     val isUnlocked by viewModel.isUnlocked.collectAsState()
@@ -201,7 +205,9 @@ private fun VaultAppRoot(
     }
 
     if (!isUnlocked) {
-        val bioAvailable = viewModel.prefs.biometricEnabled && !viewModel.prefs.wrappedVaultKeyIvB64.isNullOrBlank()
+        val hasWrappedKey = !viewModel.prefs.wrappedVaultKeyIvB64.isNullOrBlank()
+        val fpAvailable = viewModel.prefs.fingerprintEnabled && hasWrappedKey
+        val faceAvailable = viewModel.prefs.faceEnabled && hasWrappedKey
         Scaffold(
             containerColor = VaultWhite,
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -209,9 +215,11 @@ private fun VaultAppRoot(
             androidx.compose.foundation.layout.Box(modifier = Modifier.padding(padding)) {
                 LockScreen(
                     email = viewModel.prefs.userEmail.orEmpty(),
-                    biometricAvailable = bioAvailable,
+                    fingerprintAvailable = fpAvailable,
+                    faceAvailable = faceAvailable,
                     busy = busy,
-                    onBiometricClick = onPromptBiometricUnlock,
+                    onFingerprintClick = onPromptFingerprintUnlock,
+                    onFaceClick = onPromptFaceUnlock,
                     onUnlockWithPassword = { pass ->
                         viewModel.unlockWithPassword(pass) {}
                     },
@@ -274,6 +282,9 @@ private fun VaultAppRoot(
                     logins = activeLogins,
                     onEntryClick = { id -> navController.navigate("detail/$id") },
                     onAddClick = { navController.navigate("add_login") },
+                    onOpenSettings = { navController.navigate("settings") { launchSingleTop = true } },
+                    onCopyPassword = { item -> viewModel.copySensitive("Password", item.data.password) },
+                    onDeleteEntry = { id -> viewModel.softDelete(id) },
                 )
             }
             composable("notes") {
@@ -294,7 +305,8 @@ private fun VaultAppRoot(
                     onSaveFirebaseConfig = { apiKey, projectId, appId ->
                         viewModel.configureFirebase(apiKey, projectId, appId)
                     },
-                    onEnableBiometricClick = onPromptBiometricEnable,
+                    onEnableFingerprintClick = onPromptFingerprintEnable,
+                    onEnableFaceClick = onPromptFaceEnable,
                     onOpenTrash = { navController.navigate("trash") },
                     onOpenAutofillGuide = { navController.navigate("autofill_guide") },
                     onExportBackup = { viewModel.exportBackup(onShareBackup) },

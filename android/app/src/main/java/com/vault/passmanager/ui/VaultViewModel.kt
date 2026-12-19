@@ -96,9 +96,15 @@ class VaultViewModel @Inject constructor(
         }
     }
 
-    fun enableBiometric(cipher: Cipher) {
+    fun enableBiometric(cipher: Cipher, isFace: Boolean = false) {
         repository.enableBiometricWithCipher(cipher)
-        _message.value = "Biometric unlock enabled"
+        if (isFace) {
+            prefs.faceEnabled = true
+            _message.value = "Face verify enabled"
+        } else {
+            prefs.fingerprintEnabled = true
+            _message.value = "Fingerprint verify enabled"
+        }
     }
 
     fun unlockWithBiometric(cipher: Cipher, onSuccess: () -> Unit) {

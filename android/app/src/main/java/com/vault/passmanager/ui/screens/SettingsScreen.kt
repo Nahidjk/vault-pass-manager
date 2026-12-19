@@ -40,7 +40,8 @@ fun SettingsScreen(
     activities: List<ActivityDto>,
     onLoadActivity: () -> Unit,
     onSaveFirebaseConfig: (apiKey: String, projectId: String, appId: String) -> Unit,
-    onEnableBiometricClick: () -> Unit,
+    onEnableFingerprintClick: () -> Unit,
+    onEnableFaceClick: () -> Unit,
     onOpenTrash: () -> Unit,
     onOpenAutofillGuide: () -> Unit,
     onExportBackup: () -> Unit,
@@ -49,7 +50,8 @@ fun SettingsScreen(
     onLockNow: () -> Unit,
     onLogout: () -> Unit,
 ) {
-    var biometricEnabled by remember { mutableStateOf(prefs.biometricEnabled) }
+    var fingerprintEnabled by remember { mutableStateOf(prefs.fingerprintEnabled) }
+    var faceEnabled by remember { mutableStateOf(prefs.faceEnabled) }
     var autoLockSec by remember { mutableStateOf(prefs.autoLockSeconds.toString()) }
     var clipboardSec by remember { mutableStateOf(prefs.clipboardClearSeconds.toString()) }
 
@@ -96,16 +98,35 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Biometric unlock", style = MaterialTheme.typography.bodyLarge)
+                    Text("Fingerprint verify", style = MaterialTheme.typography.bodyLarge)
                     Switch(
-                        checked = biometricEnabled,
+                        checked = fingerprintEnabled,
                         onCheckedChange = { enabled ->
                             if (enabled) {
-                                onEnableBiometricClick()
-                                biometricEnabled = true
+                                onEnableFingerprintClick()
+                                fingerprintEnabled = true
                             } else {
-                                prefs.biometricEnabled = false
-                                biometricEnabled = false
+                                prefs.fingerprintEnabled = false
+                                fingerprintEnabled = false
+                            }
+                        },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Face verify", style = MaterialTheme.typography.bodyLarge)
+                    Switch(
+                        checked = faceEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                onEnableFaceClick()
+                                faceEnabled = true
+                            } else {
+                                prefs.faceEnabled = false
+                                faceEnabled = false
                             }
                         },
                     )

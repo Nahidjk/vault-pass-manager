@@ -23,6 +23,7 @@ data class PasswordHistoryItem(
 @Serializable
 data class LoginPayload(
     val site: String,
+    val category: String = "", // "website" | "app" | "account"
     val url: String = "",
     val packageName: String = "",
     val username: String = "",
@@ -36,7 +37,14 @@ data class LoginPayload(
     val folder: String = "General",
     val favorite: Boolean = false,
     val passwordHistory: List<PasswordHistoryItem> = emptyList(),
-)
+) {
+    fun resolvedCategory(): String {
+        if (category.isNotBlank()) return category.lowercase()
+        if (packageName.isNotBlank()) return "app"
+        if (url.isNotBlank()) return "website"
+        return "account"
+    }
+}
 
 @Serializable
 data class NotePayload(
